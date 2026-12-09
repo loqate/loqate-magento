@@ -1656,6 +1656,43 @@
           autocomplete.resize();
         }
 
+        function dialogScrolled(event) {
+          if (
+            autocomplete.visible &&
+            !autocomplete.element.contains(event.target)
+          )
+            autocomplete.reposition();
+        }
+
+        function restoreDialogListStyle() {
+          if (autocomplete.dialogListStyle) {
+            autocomplete.list.element.style.maxHeight =
+              autocomplete.dialogListStyle.maxHeight;
+            autocomplete.list.element.style.overflowY =
+              autocomplete.dialogListStyle.overflowY;
+          }
+        }
+
+        function removeDialogHost() {
+          if (autocomplete.dialogHost) {
+            autocomplete.dialog.removeEventListener(
+              "scroll",
+              dialogScrolled,
+              true
+            );
+            pca.append(autocomplete.element);
+            if (autocomplete.dialogHost.parentNode)
+              autocomplete.dialogHost.parentNode.removeChild(
+                autocomplete.dialogHost
+              );
+            restoreDialogListStyle();
+            autocomplete.dialogListStyle = null;
+            autocomplete.dialog = null;
+            autocomplete.dialogHost = null;
+            autocomplete.element.style.position = "";
+          }
+        }
+
         /** Header element. */
         autocomplete.header = {
           element: pca.create("div", { className: "pcaheader" }),
@@ -1846,7 +1883,7 @@
               autocomplete.focus(f);
             }
 
-            pca.append(autocomplete.element);
+            if (!autocomplete.dialogHost) pca.append(autocomplete.element);
 
             //check the field
             if (!f || !f.tagName) return;
@@ -1887,7 +1924,41 @@
         /** Positions the autocomplete.
          * @param {HTMLElement} field - The field to position the list under. */
         autocomplete.position = function (field) {
-          var fieldPosition = pca.getPosition(field),
+          var dialog =
+            !autocomplete.options.force && field && field.closest
+              ? field.closest("dialog[open]")
+              : null;
+
+          if (
+            autocomplete.dialogHost &&
+            autocomplete.dialogHost.parentNode !== dialog
+          )
+            removeDialogHost();
+
+          if (dialog && !autocomplete.dialogHost) {
+            autocomplete.dialog = dialog;
+            autocomplete.dialogListStyle = {
+              maxHeight: autocomplete.list.element.style.maxHeight,
+              overflowY: autocomplete.list.element.style.overflowY,
+            };
+            autocomplete.dialogHost = pca.create(
+              "div",
+              { className: "pca" },
+              "position:absolute;top:0;left:0;width:100%"
+            );
+            dialog.appendChild(autocomplete.dialogHost);
+            pca.listen(dialog, "scroll", dialogScrolled, true);
+          }
+
+          if (dialog && autocomplete.element.parentNode !== autocomplete.dialogHost)
+            autocomplete.dialogHost.appendChild(autocomplete.element);
+
+          var listScrollTop = autocomplete.list.element.scrollTop;
+          restoreDialogListStyle();
+
+          var fieldPosition = dialog
+              ? field.getBoundingClientRect()
+              : pca.getPosition(field),
             fieldSize = pca.getSize(field),
             topParent = pca.getTopOffsetParent(field),
             parentScroll = pca.getParentScroll(field),
@@ -1895,6 +1966,12 @@
             windowSize = pca.getSize(window),
             windowScroll = pca.getScroll(window),
             fixed = !pca.isPage(topParent);
+
+          if (dialog) {
+            parentScroll = { top: 0, left: 0 };
+            windowScroll = { top: 0, left: 0 };
+            fixed = true;
+          }
 
           //check where there is space to open the list
           var hasSpaceBelow =
@@ -1909,6 +1986,49 @@
           //should the popup open upwards
           autocomplete.upwards =
             !hasSpaceBelow && hasSpaceAbove && !autocomplete.options.onlyDown;
+
+          if (dialog) {
+            var dialogRect = dialog.getBoundingClientRect(),
+              topOffset = parseInt(autocomplete.options.top) || 0,
+              spaceAbove = Math.max(
+                0,
+                fieldPosition.top + topOffset -
+                  Math.max(0, dialogRect.top + dialog.clientTop)
+              ),
+              spaceBelow = Math.max(
+                0,
+                Math.min(
+                  windowSize.height,
+                  dialogRect.top + dialog.clientTop + dialog.clientHeight
+                ) - fieldPosition.top - fieldSize.height - 1 - topOffset
+              );
+
+            autocomplete.upwards =
+              !autocomplete.options.onlyDown &&
+              listSize.height > spaceBelow &&
+              (listSize.height <= spaceAbove || spaceAbove > spaceBelow);
+
+            var availableHeight = autocomplete.upwards ? spaceAbove : spaceBelow;
+            if (listSize.height > availableHeight) {
+              var listHeight = pca.getSize(autocomplete.list.element).height,
+                listInset =
+                  pca.getStyle(autocomplete.list.element, "boxSizing") ===
+                  "border-box"
+                    ? 0
+                    : listHeight -
+                      (parseFloat(
+                        pca.getStyle(autocomplete.list.element, "height")
+                      ) || listHeight);
+              autocomplete.list.element.style.maxHeight =
+                Math.max(
+                  0,
+                  availableHeight - listSize.height + listHeight - listInset
+                ) + "px";
+              autocomplete.list.element.style.overflowY = "auto";
+              listSize = pca.getSize(autocomplete.element);
+            }
+            autocomplete.list.element.scrollTop = listScrollTop;
+          }
 
           if (autocomplete.upwards) {
             if (autocomplete.options.force) {
@@ -1944,6 +2064,22 @@
                 (fixed ? windowScroll.left : 0) +
                 "px";
             }
+          }
+
+          if (dialog) {
+            autocomplete.element.style.position = "absolute";
+            autocomplete.element.style.top =
+              parseFloat(autocomplete.element.style.top) -
+              dialogRect.top +
+              dialog.scrollTop -
+              dialog.clientTop +
+              "px";
+            autocomplete.element.style.left =
+              parseFloat(autocomplete.element.style.left) -
+              dialogRect.left +
+              dialog.scrollLeft -
+              dialog.clientLeft +
+              "px";
           }
 
           if (autocomplete.options.left)
@@ -2352,6 +2488,7 @@
 
         /** Removes the autocomplete elements and event listeners from the page. */
         autocomplete.destroy = function () {
+          removeDialogHost();
           pca.remove(autocomplete.element);
 
           //stop listening to page events
