@@ -2,6 +2,7 @@
 
 namespace Loqate\ApiIntegration\Block\Adminhtml\System\Config;
 
+use Composer\InstalledVersions;
 use Magento\Config\Block\System\Config\Form\Field;
 use Magento\Framework\Data\Form\Element\AbstractElement;
 use Magento\Framework\Module\ModuleListInterface;
@@ -42,6 +43,18 @@ class Version extends Field
         $moduleName = 'Loqate_ApiIntegration';
         $moduleInfo = $this->moduleList->getOne($moduleName);
         $version = $moduleInfo['setup_version'] ?? 'Unknown';
+
+        if (class_exists(InstalledVersions::class)) {
+            foreach (['gbg-loqate/loqate-integration', 'lqt/loqate-integration'] as $packageName) {
+                if (InstalledVersions::isInstalled($packageName)) {
+                    $packageVersion = InstalledVersions::getPrettyVersion($packageName);
+                    if ($packageVersion !== null && $packageVersion !== '') {
+                        $version = $packageVersion;
+                        break;
+                    }
+                }
+            }
+        }
 
         $html = '<div style="padding: 10px 0;">';
         $html .= '<strong style="font-size: 14px;">Loqate Integration Version: ' . $this->escapeHtml($version) . '</strong>';
